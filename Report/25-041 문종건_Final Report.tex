@@ -1,0 +1,532 @@
+\documentclass[11pt,a4paper,twocolumn]{article}
+\usepackage[margin=20mm]{geometry}
+\usepackage{amsmath, kotex}
+\usepackage{graphicx, float}
+\usepackage[font=small]{caption}
+\usepackage[hidelinks]{hyperref}
+
+\setlength{\columnsep}{7mm}
+\raggedbottom
+
+\title{Numerical Analysis of PID Position Control\\of a Frictionless Cart}
+\author{25-041 문종건}
+\date{December 2026}
+
+\begin{document}
+	\maketitle
+
+	\begin{abstract}
+		The motion of a 1~kg cart on a frictionless rail was simulated under P, PI, PD, and PID control. The responses to a change in target position, a short force pulse, and a sustained force were compared. With the initial gains, PD gave the smallest integral of absolute error over 60~s in the first two tests. Under a constant force of 10~N, the cart settled 1~m from the target with PD. With PID, the mean error over the last 10~s was $-0.00353$~m. The effect of the time step on oscillation amplitude was also examined. For $K_P=10$, $K_I=49.8$, and $K_D=5$ in SI units, the critical time step for the explicit Euler method was 0.574~ms. The amplitude grew at 1~ms and decayed at 0.5~ms. Even at 0.5~ms, the decay rate was 87.1\% below the value predicted by the equation of motion.
+	\end{abstract}
+
+	\section{Introduction}
+
+	\subsection{Problem Selection}
+
+	Consider a cart at rest on a frictionless rail with a target 10~m away. Suppose a force proportional to the remaining distance is applied to the cart. At the target, the force becomes zero, but the cart reaches its greatest speed. How can the cart be stopped there?
+
+	This problem was chosen because the simplest controller gives the same equation of motion as a mass attached to a spring. The motion can therefore be predicted before the simulation. If the amplitude increases in the simulation, where does the extra energy come from?
+
+	The controller was assumed to measure the position and velocity of the cart and apply a horizontal force. Friction was neglected so that all damping came from the controller. The motion after a brief push was then compared with the motion under a sustained force.
+
+	\subsection{Questions and Hypotheses}
+
+	\begin{enumerate}
+		\item How do the derivative and integral terms affect the response to a force? The derivative term was expected to damp the motion after a pulse. In a stable system, the integral term was expected to remove the steady error under a constant force.
+
+		\item How do the gains affect overshoot and settling time? A larger $K_D$ was expected to reduce overshoot in some cases while delaying settling. An upper limit on $K_I$ was also expected for stable motion.
+
+		\item Can a numerical error make the amplitude grow? The explicit Euler method was expected to increase the amplitude of an undamped oscillator. With weak damping, the sign of the growth rate was expected to depend on the time step.
+	\end{enumerate}
+
+	\section{Theoretical Background}
+
+	\subsection{Equation of Motion}
+
+	Let $x$ be the position, $v=\dot x$ the velocity, and $x_r$ the target position. Define the error and its integral by
+	\[
+		e=x_r-x,\qquad I(t)=\int_0^t e(u)\,du.
+	\]
+	The proportional (P), integral (I), and derivative (D) terms use $e$, $I$, and $\dot e$, respectively \cite{pid}. Since $x_r$ is fixed during each run, $\dot e=-v$. Newton's second law gives
+	\begin{equation}
+		m\dot v=K_Pe+K_I I-K_Dv+F_d,
+		\label{eq:motion}
+	\end{equation}
+	where $F_d$ is the external force. The controller supplies the braking force $-K_Dv$ even on a frictionless rail.
+
+	\subsection{Damping and Constant Force}
+
+	First, let $K_I=0$ and $F_d=0$. The proportional force acts like a spring with spring constant $K_P$. The energy of this equivalent oscillator is
+	\[
+		E=\frac12mv^2+\frac12K_Pe^2.
+	\]
+	Differentiating with respect to time gives
+	\begin{align*}
+		\frac{dE}{dt}&=mv\dot v+K_Pe\dot e\\
+		&=v(K_Pe-K_Dv)-K_Pev\\
+		&=-K_Dv^2.
+	\end{align*}
+	For P control, $K_D=0$, so the energy is constant. With $x(0)=v(0)=0$ and $\omega_0=\sqrt{K_P/m}$, the solution is
+	\[
+		x(t)=x_r(1-\cos\omega_0t).
+	\]
+	The cart passes the target and reaches $2x_r$ before turning back. For PD, the energy decreases whenever the cart moves. The same argument applies after a short force is removed.
+
+	Now suppose that a constant force $F_0$ acts on the cart. At rest, the derivative term vanishes. For PD control, the proportional force alone must balance $F_0$, giving
+	\[
+		e_{\mathrm{ss}}=-\frac{F_0}{K_P}.
+	\]
+	For a stable PID system, $I$ must also approach a constant. Since $\dot I=e$, the equilibrium conditions are
+	\[
+		e_{\mathrm{ss}}=0,\qquad I_{\mathrm{ss}}=-\frac{F_0}{K_I}.
+	\]
+	For example, with $K_P=10$~N/m and $F_0=10$~N, PD requires a displacement of 1~m to balance the force. PID can supply the same force at the target. This gives a direct test of the first hypothesis.
+
+	\subsection{Stability of the Motion}
+
+	For a constant target and zero external force, Eq.~(\ref{eq:motion}) gives
+	\[
+		m\ddot e+K_D\dot e+K_Pe+K_I I=0.
+	\]
+	For $K_I=0$, this is a second-order equation. Otherwise, differentiating once and substituting $e(t)=A\exp(st)$ gives
+	\begin{equation}
+		ms^3+K_Ds^2+K_Ps+K_I=0.
+		\label{eq:cubic}
+	\end{equation}
+	A term proportional to $e^{st}$ decays if the real part of $s$ is negative and grows if it is positive.
+
+	For positive gains, the Routh array \cite{routh} for Eq.~(\ref{eq:cubic}) has first column
+	\[
+		m,\quad K_D,\quad
+		\frac{K_DK_P-mK_I}{K_D},\quad K_I.
+	\]
+	The Routh--Hurwitz criterion requires all four entries to be positive for asymptotic stability. This gives the condition
+	\[
+		K_I<\frac{K_DK_P}{m}.
+	\]
+	With $m=1$, $K_P=10$, and $K_D=5$ in SI units, the critical value is 50. At this value the polynomial factors into
+	\[
+		(s+5)(s^2+10).
+	\]
+	The roots $\pm i\sqrt{10}$ give an oscillation of constant amplitude. Therefore, decay is expected at $K_I=40$ and 49.8, sustained oscillation at 50, and growth at 60.
+
+	For PI, $K_D=0$. The cubic has one negative real root since $ms^3+K_Ps+K_I$ is increasing and positive at zero. The three roots sum to zero, so the other two form a complex conjugate pair with positive real part. Thus PI can amplify the oscillation.
+
+	The stability condition alone does not give the settling time. For example, in the overdamped PD case the slower root is
+	\[
+		s=\frac{-2K_P}{K_D+\sqrt{K_D^2-4mK_P}}.
+	\]
+	As $K_D$ increases, this root approaches zero. Stronger braking can therefore delay settling. In PID the size of each term also matters.
+
+	\subsection{Explicit Euler Method}
+
+	Let $h=\Delta t$. From the Taylor expansion,
+	\[
+		y(t+h)=y(t)+h\dot y(t)+O(h^2).
+	\]
+	Keeping the first two terms gives the explicit Euler method \cite{euler}. The acceleration $a_n$ was calculated from Eq.~(\ref{eq:motion}). All three quantities were updated using the values at $t_n$.
+	\begin{align*}
+		x_{n+1}&=x_n+v_nh,\\
+		v_{n+1}&=v_n+a_nh,\\
+		I_{n+1}&=I_n+e_nh.
+	\end{align*}
+	The error after one step from the exact value is $O(h^2)$. On a fixed interval, the global error is $O(h)$. Halving $h$ should therefore roughly halve the maximum PD position error.
+
+	\subsection{Numerical Stability}
+
+	For a term satisfying $\dot y=sy$, the Euler method gives $y_{n+1}=(1+hs)y_n$ \cite{stability}. To decrease in magnitude, this term must satisfy
+	\[
+		|1+hs|^2=1+2h\mathrm{Re}(s)+h^2|s|^2<1.
+	\]
+	If every root has a negative real part, the time step must be smaller than
+	\begin{equation}
+		h_c=\min_j\frac{-2\mathrm{Re}(s_j)}{|s_j|^2}.
+		\label{eq:hc}
+	\end{equation}
+	For $K_I=49.8$, the pair $s\approx-0.002862\pm3.15775i$ in $\mathrm{s}^{-1}$ gives $h_c=0.574$~ms by Eq.~(\ref{eq:hc}). The amplitude should grow at 1~ms and decay at 0.5~ms.
+
+	For P control, $s=\pm i\omega_0$, so $|1+hs|>1$ for every $h>0$. Substituting the Euler updates into the energy equation gives
+	\[
+		E_{n+1}=(1+\omega_0^2h^2)E_n.
+	\]
+	Since $E_n=K_PA_n^2/2$, the amplitude ratio is
+	\begin{equation}
+		\frac{A_n}{A_0}=(1+\omega_0^2h^2)^{n/2}.
+		\label{eq:amplitude}
+	\end{equation}
+	At a fixed step size the amplitude keeps growing. At a fixed final time, reducing $h$ brings this ratio closer to one.
+
+	\section{Methodology}
+
+	\subsection{Simulation Conditions}
+
+	A 1~kg cart was simulated in Python with $x(0)=v(0)=I(0)=0$. At each step, $t$, $x$, $v$, $e$, $I$, $F_d$, and $a$ were recorded. The data were analyzed with NumPy and plotted with Matplotlib.
+
+	\begin{enumerate}
+		\item \textbf{Setpoint response.} The target was set to $x_r=10$~m at $t=0$. No external force was applied.
+
+		\item \textbf{Short force pulse.} With $x_r=0$, a force of 10~N was applied for $5\leq t<5.1$~s, giving an impulse of 1~N\,s.
+
+		\item \textbf{Sustained force.} With $x_r=0$, a force of 10~N was applied from $t=5$~s until $t=65$~s.
+	\end{enumerate}
+
+	The motion was recorded for 60~s from the start of each input, about 30 periods of the P response. This common interval allowed comparisons even when the cart never settled. Each interval contained $60/h+1$ samples, including both endpoints.
+
+	\subsection{Selection of Gains}
+
+	\begin{table}[H]
+		\centering
+		\begin{tabular}{lrrr}
+			\hline
+			Controller & $K_P$ & $K_I$ & $K_D$ \\
+			\hline
+			P   & 10 & 0 & 0 \\
+			PI  & 10 & 1 & 0 \\
+			PD  & 10 & 0 & 5 \\
+			PID & 10 & 1 & 5 \\
+			\hline
+		\end{tabular}
+		\caption{Initial gains in N/m, N/(m\,s), and N\,s/m, respectively.}
+		\label{tab:gains}
+	\end{table}
+
+	In Table~\ref{tab:gains}, $K_P$ was held fixed to isolate the effects of the integral and derivative terms. With PD, a 10~N force requires a 1~m offset. For $K_D=5$, the PD damping ratio is
+	\[
+		\frac{K_D}{2\sqrt{mK_P}}\approx0.791.
+	\]
+	This gives a measurable overshoot. The PID reference $K_I=1$ was chosen well below the stability limit.
+
+	Then, each PID gain was halved and doubled separately. The setpoint response was also tested at $K_I=40$, 49.8, 50, and 60 to examine the stability boundary.
+
+	The 12 initial cases, 18 gain variations, and 4 stability tests gave a total of 34 cases. Each was run with $h=1$ and 0.5~ms. Two setpoint runs were added to show growth for P at 10~ms and test decay for $K_I=49.8$ at 0.1~ms, giving 70 runs overall.
+
+	\begin{figure*}[t]
+		\centering
+		\includegraphics[width=\linewidth]{../figures/1_setpoint.png}
+		\caption{Response to a 10~m step at $h=1$~ms. Panels (a)--(c) use Table~\ref{tab:gains}. The shaded band is $10\pm0.2$~m. In (d), the dot marks where the accumulated errors of PD ($K_P=10$) and PID ($K_P=20$) cross.}
+		\label{fig:setpoint}
+	\end{figure*}
+
+	\subsection{Performance Measures}
+
+	The errors before and after passing the target have opposite signs. To avoid this cancellation, the integral of absolute error (IAE) was used. It is defined by
+	\[
+		\mathrm{IAE}=\int_{t_0}^{t_0+60}|e(t)|\,dt,
+	\]
+	where $t_0$ is the start of each input. The trapezoid rule was used for integration.
+
+	For the 10~m step, the time to the first peak and maximum percent overshoot were measured. The settling band was $10\pm0.2$~m. For the pulse, the peak displacement was recorded. Recovery times to within 0.5, 1, and 2~cm of the origin were measured from the pulse end at 5.1~s.
+
+	The final entry into each band was used for settling and recovery. The cart had to stay inside until the end of the run, with at least 2~s remaining.
+
+	Under sustained force, $e$, $|e|$, and $I$ were averaged from 55 to 65~s.
+
+	\newpage
+	\subsection{Error Analysis}
+
+	The control error is $x_r-x$. To isolate the numerical error, the exact PD solution was used for the gains in Table~\ref{tab:gains}. Let
+	\[
+		\gamma=\frac{K_D}{2m},\qquad
+		\omega=\sqrt{\frac{K_P}{m}-\gamma^2}.
+	\]
+	With $x(0)=v(0)=0$ and no external force,
+	\[
+		x(t)=x_r\left[1-e^{-\gamma t}
+		\left(\cos\omega t+\frac{\gamma}{\omega}\sin\omega t\right)\right].
+	\]
+	The maximum absolute difference $D_h$ was found by comparing exact and calculated positions at the same times. The convergence order was estimated by $p=\log_2(D_h/D_{h/2})$.
+
+	For P, PI, and the four cases near the stability boundary, local maxima of $|e|$ after 2~s were used. For an envelope $Ae^{\sigma t}$, the slope $\sigma$ was estimated by a least-squares fit of the natural logarithms of the peaks against time. The fitted slope was compared with
+	\begin{align*}
+		\sigma_{\mathrm{model}}&=\max_j\mathrm{Re}(s_j),\\
+		\sigma_{\mathrm{Euler}}&=\frac{\ln\max_j|1+hs_j|}{h}.
+	\end{align*}
+
+	\begin{figure*}[t]
+		\centering
+		\includegraphics[width=\linewidth]{../figures/2_disturbance.png}
+		\caption{A 10~N force starts at 5~s and acts for 0.1~s in (a, c) and 60~s in (b, d). In (c), position is in cm. The gray band spans $\pm1$~cm. The inset shows the final PID entry into the $\pm0.5$~cm range at $t=13.148$~s.}
+		\label{fig:force}
+	\end{figure*}
+
+	\section{Results and Data Analysis}
+
+	\subsection{Setpoint Response}
+
+	Unless otherwise stated, all results were obtained with $h=1$~ms. In Figure~\ref{fig:setpoint}, P and PI did not settle. PD and PID reached their first peaks at 1.619 and 1.648~s, but settled at 1.163 and 10.012~s. The PD overshoot was only 1.75\%, so even its first peak lay inside the 2\% band.
+
+	\begin{table}[H]
+		\centering
+		\small
+		\setlength{\tabcolsep}{4pt}
+		\begin{tabular}{lrrr}
+			\hline
+			Control & Setpoint & Pulse & Sustained \\
+			\hline
+			P   & 446.1195 & 13.9933 & 62.1920 \\
+			PI  & 3024.3802 & 94.2213 & 303.3502 \\
+			PD  & 5.2578 & 0.1035 & 59.5005 \\
+			PID & 9.8647 & 0.1938 & 9.9811 \\
+			\hline
+		\end{tabular}
+		\caption{IAE in m\,s over 60~s for the initial gains with $h=1$~ms.}
+		\label{tab:iae}
+	\end{table}
+
+	PD gave the lowest IAE for the step and pulse in Table~\ref{tab:iae}. Under the sustained force, PID reduced the IAE by 83.23\% compared with PD. In Figure~\ref{fig:setpoint}(d), the original PD was compared with PID at $K_P=20$ to test how the observation interval affects their ranking.
+
+	\subsection{Short Force Pulse}
+
+	The pulse displaced the cart by at most 13.47~cm with PD and 13.44~cm with PID. The curves in Figure~\ref{fig:force}(c) nearly coincide at the first peak. The main difference appears during the return to the origin.
+
+	\begin{table}[H]
+		\centering
+		\begin{tabular}{crr}
+			\hline
+			Tolerance (cm) & PD (s) & PID (s) \\
+			\hline
+			$\pm 2$   & 1.136 & 1.070 \\
+			$\pm 1$   & 1.280 & 2.512 \\
+			$\pm 0.5$ & 1.387 & 8.048 \\
+			\hline
+		\end{tabular}
+		\caption{Recovery times at $h=1$~ms measured from the end of the pulse at 5.1~s.}
+		\label{tab:recovery}
+	\end{table}
+
+	\begin{figure*}[t]
+		\centering
+		\includegraphics[width=\linewidth]{../figures/3_gain_sensitivity.png}
+		\caption{Change in 60~s IAE at $h=1$~ms when one PID gain was halved or doubled. Each series uses its own initial PID value in Table~\ref{tab:iae} as the reference. The lines connect the three tested values of each gain.}
+		\label{fig:gains}
+	\end{figure*}
+
+	Table~\ref{tab:recovery} shows that PID returned within 2~cm first. With a 0.5~cm tolerance, PID took about 5.8 times as long as PD. The point at 13.148~s gives a recovery time of $13.148-5.100=8.048$~s.
+
+	Neither P nor PI stayed inside these bands. The maximum displacement was 0.423~m for P and 8.085~m for PI. The largest PI displacement occurred at 64.138~s, long after the force ended.
+
+	\subsection{Sustained Force}
+	The cart approached $x=1$~m with PD in Figure~\ref{fig:force}(d). The mean error over the last 10~s was $-1.000$~m, as predicted by $-F_0/K_P$. For PID, the mean error was $-0.00353$~m and the mean value of $I$ was $-9.9665$~m\,s. Thus, the integral term supplied almost all of the $-10$~N needed to balance the external force.
+
+	\begin{table}[H]
+		\centering
+		\begin{tabular}{lrr}
+			\hline
+			Control & Mean $e$ (m) & Mean $|e|$ (m) \\
+			\hline
+			P & $-0.99452$ & 1.09007 \\
+			PI & 0.38163 & 13.22429 \\
+			PD & $-1.00000$ & 1.00000 \\
+			PID & $-0.00353$ & 0.00353 \\
+			\hline
+		\end{tabular}
+		\caption{Position errors from 55 to 65~s under a sustained force of 10~N at $h=1$~ms.}
+		\label{tab:mean}
+	\end{table}
+
+	The mean PI error in Table~\ref{tab:mean} was smaller in magnitude than the mean PD error. The mean absolute PI error, however, was 13.22~m. Large errors of opposite signs partly canceled.
+
+	P and PD had similar mean errors, even though P kept oscillating about the displaced equilibrium in Figure~\ref{fig:force}(b).
+
+	\newpage
+	\subsection{Effect of the Gains}
+
+	Figure~\ref{fig:gains} shows the 18 gain variations. Doubling $K_P$ to 20 doubled the initial acceleration for the step and moved the first peak from 1.648 to 0.849~s. Overshoot rose from 6.57\% to 13.66\%, while IAE fell by 40.26\% for the step and 44.10\% for the pulse.
+
+	Doubling $K_I$ reduced the step IAE by only 2.74\%. Under sustained force it nearly halved the IAE, from 9.981 to 5.000~m\,s.
+
+	In all three sustained force tests with $K_I=0.5$, 1, and 2, $I(5)=0$ and $e\leq 0$. Thus,
+	\[
+		\int_{5}^{65}|e|\,dt=-I(65).
+	\]
+	Since $I$ approaches $-F_0/K_I$, the limiting IAEs are 20, 10, and 5~m\,s. For $K_I=0.5$, the IAE reached 19.055~m\,s in 60~s. The Euler update of $I$ uses left endpoints. Since $e(5)=0$, the trapezoid rule gives
+	\[
+		\mathrm{IAE}_h=-I_N+\frac{h}{2}|e_N|,\qquad t_N=65\ \mathrm{s}.
+	\]
+
+	\begin{table}[H]
+		\centering
+		\begin{tabular}{rrrr}
+			\hline
+			$K_D$ & Peak (s) & Overshoot & Settling (s) \\
+			\hline
+			2.5 & 1.087 & 30.25\% & 3.861 \\
+			5   & 1.648 & 6.57\%  & 10.012 \\
+			10  & 4.935 & 7.28\%  & 17.473 \\
+			\hline
+		\end{tabular}
+		\caption{First peak, overshoot, and settling time at $K_P=10$, $K_I=1$, and $h=1$~ms.}
+		\label{tab:kd}
+	\end{table}
+
+	\begin{figure*}[t]
+		\centering
+		\includegraphics[width=\linewidth]{../figures/4_stability.png}
+		\caption{Position error at $K_P=10$, $K_D=5$, and $h=1$~ms. Panels (a)--(c) use different vertical scales. The points in (d) are the peaks of $|e|$ and the dashed lines are the exponential fits.}
+		\label{fig:stability}
+	\end{figure*}
+
+	Overshoot rose slightly as $K_D$ went from 5 to 10 (Table~\ref{tab:kd}). At the first target crossing, the speed fell from 3.22 to 0.96~m/s. The slower approach allowed the integral force to build up to 8.53~N, compared with 4.94~N for $K_D=5$.
+
+	With $K_D=5$ and 10, the cart first entered the 2\% band at 1.037 and 2.287~s, then left it in both cases. To explain the later settling times, the error was written in terms of the three distinct roots of Eq.~(\ref{eq:cubic}) as
+	\[
+		\frac{e(t)}{e(0)}=\sum_{j=1}^3 a_j e^{s_jt}.
+	\]
+	Since $v(0)=I(0)=0$, $\ddot e(0)=-K_Pe(0)/m$. The initial conditions give
+	\[
+		\sum a_j=1,\quad \sum s_ja_j=0,\quad
+		\sum s_j^2a_j=-\frac{K_P}{m}.
+	\]
+	Solving for $a_j$ gives the slowest terms
+	\begin{align*}
+		-0.05748e^{-0.10544t}&\quad\text{for } K_D=5,\\
+		-0.14286e^{-0.11252t}&\quad\text{for } K_D=10.
+	\end{align*}
+	The second term decays slightly faster, but starts about 2.5 times as large in magnitude. By the final entry, the other two modes are negligible. For a slow term $a e^{st}$ with $s<0$, solving $|a|e^{st}=0.02$ gives
+	\[
+		t=\frac{\ln(0.02/|a|)}{s}.
+	\]
+	The resulting times of 10.01 and 17.47~s agree with Table~\ref{tab:kd}.
+
+	At $K_D=2.5$, the slow term reaches $-0.0200$ after 2.4918~s. The other two terms still sum to 0.0489. The total error is 2.89\% of the initial displacement, outside the 2\% band. The cart finally settled at 3.861~s.
+
+	\newpage
+	\subsection{Stability of the Controller}
+
+	In Figure~\ref{fig:stability}, the amplitude decreased at $K_I=40$ and increased at $K_I=60$. At the predicted boundary $K_I=50$, the amplitude grew slowly instead of remaining constant.
+
+	\begin{table}[H]
+		\centering
+		\begin{tabular}{lrrr}
+			\hline
+			Case & Model & Euler & Fit \\
+			\hline
+			P & 0.00000 & 0.00500 & 0.00500 \\
+			PI & 0.04995 & 0.05495 & 0.05495 \\
+			$K_I=40$ & $-0.15640$ & $-0.15215$ & $-0.15215$ \\
+			$K_I=50$ & 0.00000 & 0.00500 & 0.00500 \\
+			$K_I=60$ & 0.13255 & 0.13823 & 0.13823 \\
+			\hline
+		\end{tabular}
+		\caption{Amplitude growth rates in $\mathrm{s}^{-1}$ at $h=1$~ms. The last three rows use PID.}
+		\label{tab:growth}
+	\end{table}
+
+	\begin{figure*}[t]
+		\centering
+		\includegraphics[width=\linewidth]{../figures/5_euler_error.png}
+		\caption{Exact and Euler solutions for a 10~m step. Panel (b) shows the signed PD position difference in mm. In (d), the dots give the prediction from Eq.~(\ref{eq:amplitude}) and the lines give the simulated ratios on a logarithmic scale.}
+		\label{fig:error}
+	\end{figure*}
+
+	The fitted growth rates agreed with the Euler predictions to five decimal places (Table~\ref{tab:growth}). For $K_I=50$, the fitted rate was $0.00499998\,\mathrm{s}^{-1}$ with a slope standard error of $1.21\times10^{-8}\,\mathrm{s}^{-1}$. This small scatter about the fitted line does not account for the difference from the continuous model.
+
+	For PI, Euler added $0.00500\,\mathrm{s}^{-1}$ to the physical growth rate of $0.04995\,\mathrm{s}^{-1}$. For PID at $K_I=50$, Euler alone caused the growth.
+
+	Why did P and PID at $K_I=50$ give the same rate? In SI units, $K_I I-K_Dv=5(10I-v)$. Initially $10I-v=0$. If it is zero at step $n$, then $a_n=10e_n$ and
+	\[
+		10I_{n+1}-v_{n+1}=10I_n-v_n=0.
+	\]
+	The integral and derivative forces therefore cancel at every step. Since PID and P started with the same position and velocity, they give identical motion in exact arithmetic. In the simulation, the positions differed by at most $2.57\times10^{-13}$~m.
+
+	This cancellation depends on the initial conditions. To see this, let $u=10I-v$. In the continuous system with $K_I=50$ and no external force,
+	\[
+		\dot u=10e-(10e+5u)=-5u.
+	\]
+	A nonzero initial value would give an extra term proportional to $e^{-5t}$. Here $u(0)=0$, so the continuous solution has exactly the same constant amplitude as P control.
+
+	\newpage
+	\subsection{Error of the Euler Method}
+
+	The two PD curves in Figure~\ref{fig:error}(a) almost overlap. The first peak was at $\pi/\omega=1.6223$~s in the exact solution and 1.619~s in the simulation. The overshoots were 1.732\% and 1.746\%, respectively.
+
+	\begin{figure*}[t]
+		\centering
+		\includegraphics[width=\linewidth]{../figures/6_numerical_stability.png}
+		\caption{At $K_I=49.8$, fitting the logarithm of the peak values in (a) gives the growth rates in (b). The Euler growth rate crosses zero at $h_c=0.574$~ms. The dashed horizontal line gives the continuous growth rate.}
+		\label{fig:critical}
+	\end{figure*}
+
+	The maximum position error decreased from 6.928~mm to 3.461~mm as $h$ decreased from 1 to 0.5~ms. Thus,
+	\[
+		p=\log_2\frac{6.928}{3.461}\approx1.001.
+	\]
+	This agrees with first-order convergence. Both positions were already close to 10~m at 60~s, so a comparison at the final time alone would have missed most of the error.
+
+	For P, the amplitude was calculated from the position and velocity at each step.
+	\[
+		A_n=\sqrt{e_n^2+(v_n/\omega_0)^2}.
+	\]
+	At $h=1$~ms, Eq.~(\ref{eq:amplitude}) gives the ratio after 60,000 steps as
+	\[
+		\frac{A_n}{A_0}=(1+10^{-5})^{30000}\approx1.34986.
+	\]
+	The simulation agreed within $3\times10^{-12}$. The ratio was 1.162 at 0.5~ms and 20.055 at 10~ms. The physical amplitude stays constant.
+
+	Halving $h$ changed each PD and PID entry in Table~\ref{tab:iae} by less than 0.04\%. The PI step response showed a 10.41\% decrease in IAE. The controller ranking stayed the same in each test.
+
+	\section{Discussion}
+
+	\subsection{Choice of Controller}
+
+	When the cart first crossed the origin after the pulse, the PID integral force was still $-0.097$~N. The cart reached $-1.192$~cm, leaving the 0.5~cm band again. With PD, it reached only $-0.235$~cm. Under a sustained force, the integral term held the cart near the target.
+
+	In Figure~\ref{fig:setpoint}(d), PD settled sooner than PID with $K_P=20$ (1.163 vs. 1.380~s). At 20~s, PID had the smaller IAE (5.093 vs. 5.258~m\,s). The curves crossed at 23.881~s, or 23.962~s with half the step size.
+
+	The slowest PID term had a time constant of 19.75~s. Even inside the 2\% band, the remaining error continued to add to the IAE. At 60~s, the IAE was 5.258~m\,s for PD and 5.894~m\,s for PID.
+
+	\subsection{Stability and Accuracy}
+
+	For $K_I=49.8$, the continuous growth rate of $-0.002862\,\mathrm{s}^{-1}$ gives a time constant of 349~s. Even the stable runs did not settle within 60~s. Figure~\ref{fig:critical} shows that the fitted rate changed sign between 1 and 0.5~ms.
+
+	\begin{table}[H]
+		\centering
+		\begin{tabular}{rrr}
+			\hline
+			$h$ (ms) & Fit ($\mathrm{s}^{-1}$) & Relative error \\
+			\hline
+			1.0 & $+0.002124$ & 174.2\% \\
+			0.5 & $-0.000369$ & 87.1\% \\
+			0.1 & $-0.002363$ & 17.4\% \\
+			\hline
+		\end{tabular}
+		\caption{Fitted growth rates at $K_I=49.8$. The relative error is $|\sigma_{\mathrm{fit}}-\sigma_{\mathrm{model}}|/|\sigma_{\mathrm{model}}|$, expressed as a percentage.}
+		\label{tab:accuracy}
+	\end{table}
+
+	Reducing $h$ by a factor of five from 0.5 to 0.1~ms reduced the relative error by about the same factor, from 87.1\% to 17.4\% (Table~\ref{tab:accuracy}). All three fits gave $R^2>0.999999$, even at 1~ms, where the fitted growth rate had the wrong sign.
+
+	\subsection{Limitations}
+
+	With a viscous force $-bv$, the effective damping coefficient becomes $K_D+b$. Equation~(\ref{eq:cubic}) then gives
+	\[
+		K_I<\frac{(K_D+b)K_P}{m}.
+	\]
+	The limit of 50 thus depends on the frictionless rail. Exact measurements and unlimited force were also assumed. Varying one gain at a time does not determine the best combination.
+
+	\section{Conclusion}
+
+	With the initial gains, PD gave the smallest 60~s IAE for a change in target and a short pulse. PID gave the smallest IAE under a sustained force. As $K_D$ increased from 2.5 to 5 to 10, settling took longer at each step. Overshoot was smallest at $K_D=5$.
+
+	The PD position error was consistent with first-order convergence. For PI, the equation of motion predicted growth. For PID at $K_I=50$, the Euler step alone caused it. At $K_I=49.8$, reducing $h$ to 0.5~ms restored decay but underestimated its rate by 87.1\%. Checking only the sign would have missed this error.
+
+	\begin{thebibliography}{9}
+		\raggedright
+		\bibitem{pid}
+		University of Illinois Urbana-Champaign, ECE 486 Handbook, Fall 2019,
+		\href{https://courses.grainger.illinois.edu/ece486/sp2025/documentation/handbook/lec09.html}{Lecture 9, PID Control}.
+
+		\bibitem{routh}
+		University of Illinois Urbana-Champaign, ECE 486 Handbook, Fall 2019,
+		\href{https://courses.grainger.illinois.edu/ece486/sp2025/documentation/handbook/lec07.html}{Lecture 7, Routh--Hurwitz Criterion}.
+
+		\bibitem{euler}
+		T. A. Driscoll and R. J. Braun, Fundamentals of Numerical Computation, online edition,
+		\href{https://fncbook.com/euler/}{Section 6.2, Euler's Method}.
+
+		\bibitem{stability}
+		T. A. Driscoll and R. J. Braun, Fundamentals of Numerical Computation, online edition,
+		\href{https://fncbook.com/absstab-diffusion/}{Section 11.3, Absolute Stability}.
+	\end{thebibliography}
+
+\end{document}
